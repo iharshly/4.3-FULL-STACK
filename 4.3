@@ -1,0 +1,70 @@
+const express = require("express");
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+const seats = [];
+const TOTAL_SEATS = 10;
+const LOCK_DURATION = 60000;
+
+for (let i = 1; i <= TOTAL_SEATS; i++) {
+  seats.push({ id: i, status: "available", lockedBy: null, lockExpiresAt: null });
+}
+
+function unlockExpiredSeats() {
+  const now = Date.now();
+  for (let seat of seats) {
+    if (seat.status === "locked" && seat.lockExpiresAt <= now) {
+      seat.status = "available";
+      seat.lockedBy = null;
+      seat.lockExpiresAt = null;
+    }
+  }
+}
+
+app.get("/seats", (req, res) => {
+  unlockExpiredSeats();
+  res.json(seats);
+});
+
+app.post("/lock/:id", (req, res) => {
+  unlockExpiredSeats();
+  const seatId = parseInt(req.params.id);
+  const { user } = req.body;
+  const seat = seats.find((s) => s.id === seatId);
+
+  if (!seat) return res.status(404).json({ message: "Seat not found." });
+  if (seat.status === "booked") return res.status(400).json({ message: "Seat already booked." });
+  if (seat.status === "locked") return res.status(400).json({ message: "Seat currently locked by another user." });
+
+  seat.status = "locked";
+  seat.lockedBy = user;
+  seat.lockExpiresAt = Date.now() + LOCK_DURATION;
+
+  res.json({ message: `Seat ${seat.id} locked for user ${user}. Lock expires in 1 minute.` });
+});
+
+app.post("/confirm/:id", (req, res) => {
+  unlockExpiredSeats();
+  const seatId = parseInt(req.params.id);
+  const { user } = req.body;
+  const seat = seats.find((s) => s.id === seatId);
+
+  if (!seat) return res.status(404).json({ message: "Seat not found." });
+  if (seat.status === "booked") return res.status(400).json({ message: "Seat already booked." });
+  if (seat.status !== "locked" || seat.lockedBy !== user)
+    return res.status(400).json({ message: "You must lock the seat before confirming." });
+
+  seat.status = "booked";
+  seat.lockedBy = null;
+  seat.lockExpiresAt = null;
+
+  res.json({ message: `Seat ${seat.id} successfully booked by ${user}.` });
+});
+
+setInterval(unlockExpiredSeats, 5000);
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
